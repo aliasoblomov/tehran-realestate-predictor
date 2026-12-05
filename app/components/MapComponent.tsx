@@ -56,14 +56,37 @@ export default function MapComponent({
       minZoom: 11,
     });
 
-    // ── OpenStreetMap — free, no API key required ──
-    L.tileLayer(
-      "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    // ── Google Maps Standard Persian (2x Retina) with automatic OSM fallback ──
+    const googleLayer = L.tileLayer(
+      "https://mt{s}.google.com/vt/lyrs=m&hl=fa&scale=2&x={x}&y={y}&z={z}",
       {
-        maxZoom: 19,
-        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 20,
+        subdomains: ["0", "1", "2", "3"],
+        attribution: "&copy; Google Maps",
       }
     ).addTo(map);
+
+    let googleLoaded = false;
+    let googleErrorCount = 0;
+    let switchedToOsm = false;
+
+    googleLayer.on("tileload", () => {
+      googleLoaded = true;
+    });
+
+    googleLayer.on("tileerror", () => {
+      if (switchedToOsm) return;
+      googleErrorCount += 1;
+      if ((!googleLoaded && googleErrorCount >= 3) || googleErrorCount >= 8) {
+        switchedToOsm = true;
+        console.warn("[Ajor AI] Google Maps tiles failed to load; falling back to OpenStreetMap.");
+        map.removeLayer(googleLayer);
+        L?.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "&copy; OpenStreetMap contributors",
+        }).addTo(map);
+      }
+    });
 
     // ── Custom orange pin icon ──
     const goldIcon = L.divIcon({
