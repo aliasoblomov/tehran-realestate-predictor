@@ -4,9 +4,10 @@ import { MapPin, TrendingUp, Cpu } from "lucide-react";
 
 interface NavbarProps {
   usdRate: number | null;
+  usdLoadFailed?: boolean;
 }
 
-export default function Navbar({ usdRate }: NavbarProps) {
+export default function Navbar({ usdRate, usdLoadFailed }: NavbarProps) {
   return (
     <nav
       style={{
@@ -104,6 +105,10 @@ export default function Navbar({ usdRate }: NavbarProps) {
           {usdRate ? (
             <span style={{ fontSize: "0.78rem", fontWeight: 800, color: "#f97316" }}>
               {usdRate.toLocaleString("fa-IR")} تومان
+            </span>
+          ) : usdLoadFailed ? (
+            <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#64748b" }}>
+              نامشخص
             </span>
           ) : (
             <span

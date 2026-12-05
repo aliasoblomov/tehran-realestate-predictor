@@ -644,17 +644,50 @@ def engineer_micro_features(req, spatial: dict, region_id: int, neighborhood_enc
 
 
 def scrape_live_usd() -> Optional[float]:
-    """Fetch live USD/Toman rate from BrsApi."""
+    """Fetch live free-market USD/Toman rate (TGJU primary, Nobitex & Wallex fallback)."""
+    import urllib.request
+
+    def _fetch_json(url: str, timeout: int = 5) -> dict:
+        req = urllib.request.Request(url, headers={"User-Agent": "AjorAI/2.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    # 1. TGJU free-market USD (price_dollar_rl is in Rials -> divide by 10 for Toman)
+    for host in ("call3.tgju.org", "call1.tgju.org", "call2.tgju.org"):
+        try:
+            data = _fetch_json(f"https://{host}/ajax.json", timeout=5)
+            raw_p = data.get("current", {}).get("price_dollar_rl", {}).get("p")
+            if raw_p:
+                rial = float(str(raw_p).replace(",", "").strip())
+                if rial > 100_000:
+                    return round(rial / 10.0, 2)
+        except Exception as e:
+            print(f"[scrape] TGJU ({host}) failed: {e}")
+
+    # 2. Nobitex USDT/RLS fallback (Rials -> divide by 10 for Toman)
     try:
-        import subprocess
-        cmd = 'curl -s "https://Api.BrsApi.ir/Market/Gold_Currency.php?key=B8rWPPXwLqJFRKbKv347ynyP8ahduHWy"'
-        output = subprocess.check_output(cmd, shell=True, text=True, timeout=8)
-        data = json.loads(output)
-        for curr in data.get("currency", []):
-            if curr.get("symbol") == "USD":
-                return float(curr.get("price", 0))
+        data = _fetch_json("https://apiv2.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls", timeout=5)
+        stats = data.get("stats", {}).get("usdt-rls", {})
+        raw_p = stats.get("latest") or stats.get("mark") or stats.get("bestSell")
+        if raw_p:
+            rial = float(str(raw_p).replace(",", "").strip())
+            if rial > 100_000:
+                return round(rial / 10.0, 2)
     except Exception as e:
-        print(f"[scrape] USD failed: {e}")
+        print(f"[scrape] Nobitex failed: {e}")
+
+    # 3. Wallex USDT/TMN fallback (already in Toman)
+    try:
+        data = _fetch_json("https://api.wallex.ir/v1/markets", timeout=5)
+        stats = data.get("result", {}).get("symbols", {}).get("USDTTMN", {}).get("stats", {})
+        raw_p = stats.get("lastPrice") or stats.get("askPrice")
+        if raw_p:
+            toman = float(str(raw_p).replace(",", "").strip())
+            if toman > 10_000:
+                return round(toman, 2)
+    except Exception as e:
+        print(f"[scrape] Wallex failed: {e}")
+
     return None
 
 

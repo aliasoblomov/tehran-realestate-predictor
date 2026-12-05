@@ -62,6 +62,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [usdRate, setUsdRate] = useState<number | null>(null);
+  const [usdLoadFailed, setUsdLoadFailed] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const [lastFormValues, setLastFormValues] = useState<FormValues | null>(null);
   const [addressName, setAddressName] = useState<string>("");
@@ -75,18 +76,22 @@ export default function Home() {
     }
   }, []);
 
-  // Fetch live USD rate on page load for Navbar display
+  // Fetch live free-market USD rate on page load via our cached /api/usd-rate route
   useEffect(() => {
     const fetchLiveRate = async () => {
       try {
-        const res = await fetch(
-          "https://Api.BrsApi.ir/Market/Gold_Currency.php?key=B8rWPPXwLqJFRKbKv347ynyP8ahduHWy"
-        );
+        const res = await fetch("/api/usd-rate");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const usdObj = data.currency?.find((c: { symbol: string; price: number }) => c.symbol === "USD");
-        if (usdObj?.price) setUsdRate(Number(usdObj.price));
+        if (typeof data?.rate === "number" && data.rate > 10000) {
+          setUsdRate(data.rate);
+          setUsdLoadFailed(false);
+        } else {
+          setUsdLoadFailed(true);
+        }
       } catch (err) {
         console.error("Failed to fetch USD on mount:", err);
+        setUsdLoadFailed(true);
       }
     };
     fetchLiveRate();
@@ -215,7 +220,7 @@ export default function Home() {
 
   return (
     <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
-      <Navbar usdRate={usdRate} />
+      <Navbar usdRate={usdRate} usdLoadFailed={usdLoadFailed} />
 
       {/* ── Hero ── */}
       <div
