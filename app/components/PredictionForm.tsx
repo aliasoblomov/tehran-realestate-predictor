@@ -10,17 +10,38 @@ import {
   Layers,
   CheckSquare,
   ChevronRight,
+  ChevronLeft,
   Zap,
   MapPin,
-  Check,
+  ArrowUpDown,
+  Car,
+  Package,
+  Minus,
+  Plus,
+  Pencil,
 } from "lucide-react";
 import { getTopCandidates } from "../utils/neighborhoods";
 
-// ─── Utility: Persian Digits ──────────────────────────────────────────────────
+// ─── Utilities: Persian Digits ────────────────────────────────────────────────
 export function toPersianDigits(n: number | string): string {
   if (n === null || n === undefined) return "";
   const persianDigits = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
   return String(n).replace(/\d/g, (d) => persianDigits[parseInt(d, 10)]);
+}
+
+function toAsciiDigits(str: string): string {
+  return str
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+}
+
+const CURRENT_JALALI_YEAR = 1405;
+
+function formatFloorLabel(floor: number): string {
+  if (floor === -1) return "زیرهمکف";
+  if (floor === 0) return "همکف";
+  if (floor >= 30) return "۳۰+";
+  return `طبقه ${toPersianDigits(floor)}`;
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -47,17 +68,14 @@ interface PredictionFormProps {
   addressName?: string;
 }
 
-type Step = "type" | "area" | "rooms" | "age" | "floors" | "amenities" | "review";
-const STEPS: Step[] = ["type", "area", "rooms", "age", "floors", "amenities", "review"];
+type Step = "basics" | "building" | "amenities" | "review";
+const STEPS: Step[] = ["basics", "building", "amenities", "review"];
 
-const STEP_META: Record<Step, { label: string; icon: React.ReactNode }> = {
-  type:      { label: "نوع ملک",      icon: <Home size={14} /> },
-  area:      { label: "متراژ",         icon: <Ruler size={14} /> },
-  rooms:     { label: "اتاق‌ها",        icon: <BedDouble size={14} /> },
-  age:       { label: "سال ساخت",      icon: <Calendar size={14} /> },
-  floors:    { label: "طبقه",          icon: <Layers size={14} /> },
-  amenities: { label: "امکانات",       icon: <CheckSquare size={14} /> },
-  review:    { label: "بررسی نهایی",   icon: <Zap size={14} /> },
+const STEP_META: Record<Step, { label: string; shortLabel: string; icon: React.ReactNode }> = {
+  basics:    { label: "مشخصات پایه",   shortLabel: "پایه",     icon: <Home size={13} /> },
+  building:  { label: "ساختمان",       shortLabel: "ساختمان",  icon: <Layers size={13} /> },
+  amenities: { label: "امکانات",       shortLabel: "امکانات",  icon: <CheckSquare size={13} /> },
+  review:    { label: "تأیید و ارزیابی", shortLabel: "ارزیابی", icon: <Zap size={13} /> },
 };
 
 const DEFAULT: FormValues = {
@@ -73,12 +91,13 @@ const DEFAULT: FormValues = {
   has_storage: true,
 };
 
+// ─── Shared Micro-Components ──────────────────────────────────────────────────
 function Spinner() {
   return (
     <div
       style={{
-        width: "18px",
-        height: "18px",
+        width: "16px",
+        height: "16px",
         border: "2px solid rgba(255,255,255,0.22)",
         borderTopColor: "#fff",
         borderRadius: "50%",
@@ -89,19 +108,79 @@ function Spinner() {
   );
 }
 
-function StepBar({ current }: { current: Step }) {
-  const idx = STEPS.indexOf(current);
-  const pct = (idx / (STEPS.length - 1)) * 100;
+function StepBar({ current, onSelect }: { current: Step; onSelect: (s: Step) => void }) {
+  const currentIdx = STEPS.indexOf(current);
+  const pct = ((currentIdx + 1) / STEPS.length) * 100;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: "0.62rem", color: "#546e8a", fontWeight: 700 }}>
-          مرحله {toPersianDigits(idx + 1)} از {toPersianDigits(STEPS.length)}
-        </span>
-        <span style={{ fontSize: "0.62rem", color: "#546e8a" }}>
-          {STEP_META[current].label}
-        </span>
+    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+      {/* Interactive step pills */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(4, 1fr)",
+          gap: "4px",
+        }}
+      >
+        {STEPS.map((s, idx) => {
+          const isActive = s === current;
+          const isDone = idx < currentIdx;
+          return (
+            <button
+              key={s}
+              type="button"
+              onClick={() => onSelect(s)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "4px",
+                padding: "6px 4px",
+                borderRadius: "9px",
+                border: isActive
+                  ? "1px solid rgba(249,115,22,0.45)"
+                  : "1px solid transparent",
+                background: isActive
+                  ? "rgba(249,115,22,0.12)"
+                  : isDone
+                  ? "rgba(255,255,255,0.035)"
+                  : "transparent",
+                color: isActive ? "#f97316" : isDone ? "#cbd5e1" : "#64748b",
+                fontSize: "0.68rem",
+                fontWeight: isActive ? 800 : 600,
+                cursor: "pointer",
+                transition: "all 0.18s ease",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <span
+                style={{
+                  width: "16px",
+                  height: "16px",
+                  borderRadius: "50%",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "0.6rem",
+                  fontWeight: 800,
+                  background: isActive
+                    ? "#f97316"
+                    : isDone
+                    ? "rgba(45,212,191,0.18)"
+                    : "rgba(255,255,255,0.06)",
+                  color: isActive ? "#0f1117" : isDone ? "#2dd4bf" : "#64748b",
+                  flexShrink: 0,
+                }}
+              >
+                {toPersianDigits(idx + 1)}
+              </span>
+              <span>{STEP_META[s].shortLabel}</span>
+            </button>
+          );
+        })}
       </div>
+
+      {/* Slim progress bar */}
       <div
         style={{
           height: "3px",
@@ -114,9 +193,9 @@ function StepBar({ current }: { current: Step }) {
           style={{
             height: "100%",
             width: `${pct}%`,
-            background: "linear-gradient(90deg, #f59e0b, #f97316)",
+            background: "linear-gradient(90deg, #f59e0b, #e05a3d)",
             borderRadius: "100px",
-            transition: "width 0.4s cubic-bezier(0.4,0,0.2,1)",
+            transition: "width 0.35s cubic-bezier(0.4,0,0.2,1)",
           }}
         />
       </div>
@@ -124,64 +203,147 @@ function StepBar({ current }: { current: Step }) {
   );
 }
 
-function OptionCard({
-  icon, label, sub, selected, onClick, id,
+function FieldLabel({
+  icon,
+  title,
+  hint,
 }: {
-  icon: React.ReactNode; label: string; sub?: string;
-  selected: boolean; onClick: () => void; id?: string;
+  icon: React.ReactNode;
+  title: string;
+  hint?: string;
 }) {
   return (
-    <button
-      id={id}
-      type="button"
-      onClick={onClick}
+    <div
       style={{
-        background: selected
-          ? "linear-gradient(135deg, rgba(245,158,11,0.14), rgba(249,115,22,0.08))"
-          : "rgba(255,255,255,0.025)",
-        border: selected
-          ? "1.5px solid rgba(245,158,11,0.55)"
-          : "1px solid rgba(255,255,255,0.07)",
-        borderRadius: "16px",
-        padding: "20px 14px",
-        cursor: "pointer",
         display: "flex",
-        flexDirection: "column",
         alignItems: "center",
-        gap: "10px",
-        flex: 1,
-        transition: "all 0.2s ease",
-        boxShadow: selected ? "0 0 18px rgba(245,158,11,0.18)" : "none",
-        transform: selected ? "translateY(-2px)" : "none",
+        justifyContent: "space-between",
+        gap: "8px",
+        marginBottom: "8px",
       }}
     >
-      <div
-        style={{
-          width: "42px",
-          height: "42px",
-          borderRadius: "12px",
-          background: selected ? "rgba(245,158,11,0.15)" : "rgba(255,255,255,0.05)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: selected ? "#f59e0b" : "#546e8a",
-        }}
-      >
-        {icon}
+      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+        <span style={{ color: "#f97316", display: "inline-flex" }}>{icon}</span>
+        <span style={{ fontSize: "0.78rem", fontWeight: 800, color: "#e2e8f0" }}>
+          {title}
+        </span>
       </div>
-      <div style={{ textAlign: "center" }}>
-        <div style={{ fontSize: "0.88rem", fontWeight: 800, color: selected ? "#f59e0b" : "#9ab0c7" }}>
-          {label}
-        </div>
-        {sub && (
-          <div style={{ fontSize: "0.62rem", color: "#546e8a", marginTop: "3px" }}>{sub}</div>
-        )}
-      </div>
-    </button>
+      {hint && (
+        <span style={{ fontSize: "0.66rem", fontWeight: 600, color: "#64748b" }}>
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 
-function Pill({ label, selected, onClick, id }: { label: string; selected: boolean; onClick: () => void; id?: string }) {
+function CompactStepper({
+  label,
+  value,
+  displayValue,
+  min,
+  max,
+  step = 1,
+  onChange,
+  id,
+}: {
+  label?: string;
+  value: number;
+  displayValue?: string;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (v: number) => void;
+  id?: string;
+}) {
+  const canDec = value > min;
+  const canInc = value < max;
+
+  const btnStyle = (enabled: boolean): React.CSSProperties => ({
+    width: "36px",
+    height: "36px",
+    borderRadius: "10px",
+    background: enabled ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.02)",
+    border: enabled ? "1px solid rgba(255,255,255,0.1)" : "1px solid rgba(255,255,255,0.04)",
+    color: enabled ? "#e2e8f0" : "#334155",
+    cursor: enabled ? "pointer" : "not-allowed",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    transition: "all 0.15s ease",
+  });
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1, minWidth: 0 }}>
+      {label && (
+        <span style={{ fontSize: "0.68rem", color: "#94a3b8", fontWeight: 700, textAlign: "center" }}>
+          {label}
+        </span>
+      )}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "6px",
+          background: "rgba(15,17,23,0.55)",
+          border: "1px solid rgba(255,255,255,0.08)",
+          borderRadius: "12px",
+          padding: "4px",
+        }}
+      >
+        {/* Right button in RTL = Increment (+) feels natural; Left = Decrement (−) */}
+        <button
+          type="button"
+          disabled={!canInc}
+          onClick={() => onChange(Math.min(max, value + step))}
+          style={btnStyle(canInc)}
+          aria-label="افزایش"
+        >
+          <Plus size={15} />
+        </button>
+
+        <div
+          id={id}
+          style={{
+            flex: 1,
+            textAlign: "center",
+            fontWeight: 800,
+            fontSize: "0.92rem",
+            color: "#f8fafc",
+            whiteSpace: "nowrap",
+            padding: "0 4px",
+          }}
+        >
+          {displayValue ?? toPersianDigits(value)}
+        </div>
+
+        <button
+          type="button"
+          disabled={!canDec}
+          onClick={() => onChange(Math.max(min, value - step))}
+          style={btnStyle(canDec)}
+          aria-label="کاهش"
+        >
+          <Minus size={15} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function QuickChip({
+  label,
+  selected,
+  onClick,
+  id,
+}: {
+  label: string;
+  selected: boolean;
+  onClick: () => void;
+  id?: string;
+}) {
   return (
     <button
       id={id}
@@ -189,16 +351,17 @@ function Pill({ label, selected, onClick, id }: { label: string; selected: boole
       onClick={onClick}
       style={{
         background: selected ? "rgba(249,115,22,0.16)" : "rgba(255,255,255,0.03)",
-        border: selected ? "1.5px solid rgba(249,115,22,0.55)" : "1px solid rgba(255,255,255,0.08)",
-        borderRadius: "100px",
-        padding: "10px 18px",
+        border: selected ? "1px solid rgba(249,115,22,0.55)" : "1px solid rgba(255,255,255,0.07)",
+        borderRadius: "9px",
+        padding: "6px 10px",
         cursor: "pointer",
-        fontSize: "0.82rem",
-        fontWeight: 800,
-        color: selected ? "#f97316" : "#64748b",
-        transition: "all 0.18s ease",
-        transform: selected ? "scale(1.05)" : "scale(1)",
-        boxShadow: selected ? "0 0 12px rgba(249,115,22,0.22)" : "none",
+        fontSize: "0.72rem",
+        fontWeight: selected ? 800 : 600,
+        color: selected ? "#f97316" : "#94a3b8",
+        transition: "all 0.15s ease",
+        flex: "1 1 auto",
+        textAlign: "center",
+        whiteSpace: "nowrap",
       }}
     >
       {label}
@@ -206,63 +369,75 @@ function Pill({ label, selected, onClick, id }: { label: string; selected: boole
   );
 }
 
-// ─── Fully Enclosed Segmented Control for Amenities ───────────────────────────
-function AmenitySegment({
-  icon, label, sub, value, onChange, id
+function AmenityRow({
+  icon,
+  label,
+  sub,
+  value,
+  onChange,
+  id,
 }: {
-  icon: React.ReactNode; label: string; sub?: string;
-  value: boolean; onChange: (v: boolean) => void; id?: string;
+  icon: React.ReactNode;
+  label: string;
+  sub: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+  id?: string;
 }) {
   return (
     <div
       id={id}
       style={{
-        background: "rgba(255,255,255,0.025)",
-        border: "1px solid rgba(255,255,255,0.07)",
+        background: value ? "rgba(249,115,22,0.04)" : "rgba(255,255,255,0.02)",
+        border: value ? "1px solid rgba(249,115,22,0.22)" : "1px solid rgba(255,255,255,0.07)",
         borderRadius: "14px",
         padding: "12px 14px",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         gap: "12px",
-        width: "100%",
-        boxSizing: "border-box",
+        transition: "all 0.18s ease",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
         <div
           style={{
-            width: "34px",
-            height: "34px",
+            width: "36px",
+            height: "36px",
             borderRadius: "10px",
-            background: value ? "rgba(245,158,11,0.12)" : "rgba(255,255,255,0.04)",
+            background: value ? "rgba(249,115,22,0.14)" : "rgba(255,255,255,0.04)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            color: value ? "#f59e0b" : "#546e8a",
+            color: value ? "#f97316" : "#64748b",
             flexShrink: 0,
+            transition: "all 0.18s ease",
           }}
         >
           {icon}
         </div>
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#edf2f7" }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: "0.84rem", fontWeight: 800, color: "#f1f5f9" }}>
             {label}
           </div>
-          {sub && <div style={{ fontSize: "0.62rem", color: "#546e8a", marginTop: "2px" }}>{sub}</div>}
+          <div style={{ fontSize: "0.66rem", color: "#64748b", marginTop: "2px" }}>
+            {sub}
+          </div>
         </div>
       </div>
 
-      {/* Enclosed Segment Controls */}
+      {/* Fixed-dimension segmented toggle (zero layout jitter) */}
       <div
         style={{
-          background: "rgba(0,0,0,0.35)",
+          background: "rgba(15,17,23,0.65)",
           border: "1px solid rgba(255,255,255,0.08)",
-          borderRadius: "100px",
+          borderRadius: "10px",
           padding: "3px",
-          display: "flex",
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
           gap: "3px",
           flexShrink: 0,
+          width: "112px",
         }}
       >
         <button
@@ -270,15 +445,14 @@ function AmenitySegment({
           onClick={() => onChange(true)}
           style={{
             background: value ? "linear-gradient(135deg, #22c55e, #16a34a)" : "transparent",
-            color: value ? "#fff" : "#64748b",
-            border: "none",
-            borderRadius: "100px",
-            padding: "5px 14px",
-            fontSize: "0.74rem",
+            color: value ? "#ffffff" : "#64748b",
+            border: "1px solid transparent",
+            borderRadius: "7px",
+            padding: "6px 0",
+            fontSize: "0.72rem",
             fontWeight: 800,
             cursor: "pointer",
-            transition: "all 0.2s ease",
-            boxShadow: value ? "0 2px 10px rgba(34,197,94,0.4)" : "none",
+            transition: "all 0.18s ease",
           }}
         >
           دارد
@@ -287,15 +461,15 @@ function AmenitySegment({
           type="button"
           onClick={() => onChange(false)}
           style={{
-            background: !value ? "rgba(244,63,94,0.2)" : "transparent",
-            color: !value ? "#f43f5e" : "#64748b",
-            border: !value ? "1px solid rgba(244,63,94,0.4)" : "none",
-            borderRadius: "100px",
-            padding: "5px 14px",
-            fontSize: "0.74rem",
+            background: !value ? "rgba(244,63,94,0.18)" : "transparent",
+            color: !value ? "#fb7185" : "#64748b",
+            border: !value ? "1px solid rgba(244,63,94,0.35)" : "1px solid transparent",
+            borderRadius: "7px",
+            padding: "6px 0",
+            fontSize: "0.72rem",
             fontWeight: 800,
             cursor: "pointer",
-            transition: "all 0.2s ease",
+            transition: "all 0.18s ease",
           }}
         >
           ندارد
@@ -305,91 +479,7 @@ function AmenitySegment({
   );
 }
 
-function Stepper({
-  label, value, min, max, onChange, id,
-}: {
-  label: string; value: number; min: number; max: number;
-  onChange: (v: number) => void; id?: string;
-}) {
-  const atMax = value >= max;
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
-      <span style={{ fontSize: "0.65rem", color: "#64748b", fontWeight: 700, textAlign: "center" }}>{label}</span>
-      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-        <button
-          type="button"
-          onClick={() => onChange(Math.max(min, value - 1))}
-          style={{
-            width: "42px", height: "42px",
-            borderRadius: "10px",
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            color: "#9ab0c7",
-            cursor: "pointer",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: "1.2rem", fontWeight: 700,
-          }}
-        >
-          −
-        </button>
-        <div
-          id={id}
-          style={{
-            flex: 1,
-            textAlign: "center",
-            fontWeight: 900,
-            fontSize: "1.1rem",
-            color: atMax ? "#f59e0b" : "#edf2f7",
-          }}
-        >
-          {atMax ? toPersianDigits(`${max}+`) : toPersianDigits(value)}
-        </div>
-        <button
-          type="button"
-          onClick={() => onChange(Math.min(max, value + 1))}
-          style={{
-            width: "42px", height: "42px",
-            borderRadius: "10px",
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            color: "#9ab0c7",
-            cursor: "pointer",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: "1.2rem", fontWeight: 700,
-          }}
-        >
-          +
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ReviewRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        padding: "7px 0",
-        borderBottom: "1px solid rgba(255,255,255,0.04)",
-      }}
-    >
-      <span style={{ fontSize: "0.72rem", color: "#546e8a" }}>{label}</span>
-      <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#9ab0c7" }}>{value}</span>
-    </div>
-  );
-}
-
-// ─── Unit Floor Selection List ────────────────────────────────────────────────
-const UNIT_FLOOR_OPTIONS = [
-  { label: "زیرهمکف", value: -1 },
-  { label: "همکف", value: 0 },
-  ...Array.from({ length: 20 }, (_, i) => ({ label: toPersianDigits(i + 1), value: i + 1 })),
-  { label: "۲۰+", value: 21 },
-];
-
+// ─── Main Component ───────────────────────────────────────────────────────────
 export default function PredictionForm({
   selectedLocation,
   onSubmit,
@@ -399,8 +489,9 @@ export default function PredictionForm({
   resultData,
   addressName,
 }: PredictionFormProps) {
-  const [step, setStep] = useState<Step>("type");
+  const [step, setStep] = useState<Step>("basics");
   const [vals, setVals] = useState<FormValues>(DEFAULT);
+  const [areaText, setAreaText] = useState<string>(toPersianDigits(DEFAULT.area));
 
   const candidates = selectedLocation
     ? getTopCandidates(selectedLocation.lat, selectedLocation.lon, 3)
@@ -420,7 +511,7 @@ export default function PredictionForm({
   const set = useCallback(<K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setVals((prev) => {
       const next = { ...prev, [key]: value };
-      // Logic check: Total Floors MUST be >= Unit Floor
+      // Enforce total_floors >= floor_num
       if (key === "floor_num" && typeof value === "number") {
         if (value > 0 && next.total_floors < value) {
           next.total_floors = value;
@@ -431,375 +522,552 @@ export default function PredictionForm({
           next.floor_num = value;
         }
       }
+      // Keep areaText synced when updated programmatically
+      if (key === "area" && typeof value === "number") {
+        setAreaText(toPersianDigits(value));
+      }
       return next;
     });
   }, []);
 
+  const handleAreaInputChange = (raw: string) => {
+    const ascii = toAsciiDigits(raw).replace(/[^0-9]/g, "");
+    if (ascii === "") {
+      setAreaText("");
+      setVals((prev) => ({ ...prev, area: 0 }));
+      return;
+    }
+    const num = Math.min(1000, parseInt(ascii, 10));
+    setAreaText(toPersianDigits(num));
+    setVals((prev) => ({ ...prev, area: num }));
+  };
+
+  const handleAreaBlur = () => {
+    const clamped = Math.max(20, Math.min(1000, vals.area || 100));
+    set("area", clamped);
+  };
+
   const goNext = useCallback(() => {
+    if (step === "basics" && (!vals.area || vals.area < 20)) {
+      set("area", 20);
+    }
     const idx = STEPS.indexOf(step);
     if (idx < STEPS.length - 1) setStep(STEPS[idx + 1]);
-  }, [step]);
+  }, [step, vals.area, set]);
 
   const goPrev = useCallback(() => {
     const idx = STEPS.indexOf(step);
     if (idx > 0) setStep(STEPS[idx - 1]);
   }, [step]);
 
-  const canProceed = !!selectedLocation;
+  const canProceed = !!selectedLocation && vals.area >= 20;
 
+  // ── Locked Summary View (after evaluation completes) ───────────────────────
   if (isLocked && resultData) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: "16px", padding: "10px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", padding: "4px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontSize: "1rem", fontWeight: 900, color: "#edf2f7", display: "flex", alignItems: "center", gap: "6px" }}>
-            <MapPin size={18} color="#2dd4bf" />
+          <div style={{ fontSize: "0.95rem", fontWeight: 900, color: "#edf2f7", display: "flex", alignItems: "center", gap: "6px" }}>
+            <MapPin size={17} color="#2dd4bf" />
             مشخصات ملک ارزیابی‌شده
           </div>
           <button
             className="no-print"
             onClick={onEdit}
             style={{
-              background: "rgba(249,115,22,0.12)", border: "1px solid rgba(249,115,22,0.3)", borderRadius: "100px",
-              padding: "4px 12px", color: "#f97316", fontSize: "0.7rem", fontWeight: 800, cursor: "pointer", transition: "all 0.2s ease"
+              background: "rgba(249,115,22,0.12)",
+              border: "1px solid rgba(249,115,22,0.3)",
+              borderRadius: "100px",
+              padding: "5px 12px",
+              color: "#f97316",
+              fontSize: "0.72rem",
+              fontWeight: 800,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "4px",
             }}
           >
-            ویرایش اطلاعات
+            <Pencil size={12} />
+            ویرایش
           </button>
         </div>
 
         <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "14px", padding: "14px" }}>
-          <div style={{ fontSize: "0.8rem", color: "#9ab0c7", fontWeight: 800, marginBottom: "12px", display: "flex", alignItems: "center", gap: "6px", lineHeight: 1.6 }}>
-             📍 {addressName || `استان تهران، شهر تهران، منطقه ${toPersianDigits(resultData.region_id)}، محله ${resultData.neighborhood_name}`}
+          <div style={{ fontSize: "0.8rem", color: "#9ab0c7", fontWeight: 700, marginBottom: "12px", lineHeight: 1.6 }}>
+            📍 {addressName || `تهران، منطقه ${toPersianDigits(resultData.region_id)}، محله ${resultData.neighborhood_name}`}
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", fontSize: "0.75rem", color: "#edf2f7", fontWeight: 700 }}>
-            <span style={{ background: "rgba(255,255,255,0.05)", padding: "4px 10px", borderRadius: "8px" }}>
-              {vals.is_villa ? "🏠 ویلایی" : "🏢 آپارتمان"}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "0.74rem", color: "#edf2f7", fontWeight: 700 }}>
+            <span style={{ background: "rgba(255,255,255,0.05)", padding: "5px 10px", borderRadius: "8px" }}>
+              {vals.is_villa ? "ویلایی" : "آپارتمان"}
             </span>
-            <span style={{ background: "rgba(255,255,255,0.05)", padding: "4px 10px", borderRadius: "8px" }}>
-              📏 {toPersianDigits(vals.area)} مترمربع
+            <span style={{ background: "rgba(255,255,255,0.05)", padding: "5px 10px", borderRadius: "8px" }}>
+              {toPersianDigits(vals.area)} مترمربع
             </span>
-            <span style={{ background: "rgba(255,255,255,0.05)", padding: "4px 10px", borderRadius: "8px" }}>
-              🛏️ {toPersianDigits(vals.rooms_count)} اتاق
+            <span style={{ background: "rgba(255,255,255,0.05)", padding: "5px 10px", borderRadius: "8px" }}>
+              {vals.rooms_count >= 5 ? "۵+ خواب" : `${toPersianDigits(vals.rooms_count)} خواب`}
             </span>
-            <span style={{ background: "rgba(255,255,255,0.05)", padding: "4px 10px", borderRadius: "8px" }}>
-              🏗️ {vals.building_age === 0 ? "نوساز" : `${toPersianDigits(vals.building_age)} سال ساخت`}
+            <span style={{ background: "rgba(255,255,255,0.05)", padding: "5px 10px", borderRadius: "8px" }}>
+              {vals.building_age === 0 ? "نوساز" : `${toPersianDigits(vals.building_age)} سال ساخت`}
             </span>
             {!vals.is_villa && (
-              <span style={{ background: "rgba(255,255,255,0.05)", padding: "4px 10px", borderRadius: "8px" }}>
-                🏢 طبقه {toPersianDigits(vals.floor_num)} از {toPersianDigits(vals.total_floors)}
+              <span style={{ background: "rgba(255,255,255,0.05)", padding: "5px 10px", borderRadius: "8px" }}>
+                {formatFloorLabel(vals.floor_num)} از {toPersianDigits(vals.total_floors)}
               </span>
             )}
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "10px", fontSize: "0.7rem", color: "#546e8a" }}>
-            {vals.has_elevator && <span>✅ آسانسور</span>}
-            {vals.has_parking && <span>✅ پارکینگ</span>}
-            {vals.has_storage && <span>✅ انباری</span>}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "10px", fontSize: "0.7rem", color: "#64748b" }}>
+            {vals.has_elevator && <span>✓ آسانسور</span>}
+            {vals.has_parking && <span>✓ پارکینگ</span>}
+            {vals.has_storage && <span>✓ انباری</span>}
           </div>
         </div>
       </div>
     );
   }
 
+  // ── Step Content Definitions ───────────────────────────────────────────────
+  const builtYear = CURRENT_JALALI_YEAR - vals.building_age;
+
   const stepContent: Record<Step, React.ReactNode> = {
-    // ── Step 1: نوع ملک ─────────────────────────────────────────────────────
-    type: (
-      <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-        <div style={{ fontSize: "1rem", fontWeight: 900, color: "#edf2f7" }}>
-          نوع ملک را انتخاب کنید
-        </div>
-        <div style={{ display: "flex", gap: "10px" }}>
-          <OptionCard
-            id="type-apartment"
-            icon={<Building2 size={22} />}
-            label="آپارتمان"
-            sub="ساختمان چندواحدی"
-            selected={!vals.is_villa}
-            onClick={() => { set("is_villa", false); setTimeout(goNext, 200); }}
-          />
-          <OptionCard
-            id="type-villa"
-            icon={<Home size={22} />}
-            label="ویلا"
-            sub="خانه مستقل"
-            selected={vals.is_villa}
-            onClick={() => { set("is_villa", true); setTimeout(goNext, 200); }}
-          />
-        </div>
-      </div>
-    ),
-
-    // ── Step 2: متراژ ────────────────────────────────────────────────────────
-    area: (
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div style={{ fontSize: "1rem", fontWeight: 900, color: "#edf2f7" }}>
-          متراژ ملک چند متر است؟
-        </div>
-        <div
-          style={{
-            background: "rgba(255,255,255,0.025)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            borderRadius: "16px",
-            padding: "20px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "14px",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "baseline", gap: "10px", justifyContent: "center" }}>
-            <input
-              id="area-input"
-              type="number"
-              value={vals.area === 0 ? "" : vals.area}
-              min={20}
-              max={1000}
-              onFocus={(e) => {
-                if (e.target.value === "0" || e.target.value === "۰") {
-                  set("area", "" as unknown as number);
-                }
-              }}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val === "") set("area", 0);
-                else set("area", Number(val));
-              }}
-              className="form-input"
-              style={{
-                fontSize: "2.2rem",
-                fontWeight: 900,
-                textAlign: "center",
-                padding: "12px 16px",
-                maxWidth: "150px",
-                color: "#f59e0b",
-                direction: "ltr",
-              }}
-            />
-            <span style={{ fontSize: "1rem", color: "#546e8a", fontWeight: 700 }}>مترمربع</span>
-          </div>
-          <input
-            id="area-slider"
-            type="range"
-            min={20}
-            max={1000}
-            step={5}
-            value={vals.area || 20}
-            onChange={(e) => set("area", Number(e.target.value))}
-            style={{ width: "100%", cursor: "pointer" }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            {[50, 100, 150, 200, 300].map((v) => (
-              <button
-                key={v}
-                id={`area-quick-${v}`}
-                type="button"
-                onClick={() => set("area", v)}
-                style={{
-                  background: vals.area === v ? "rgba(245,158,11,0.14)" : "rgba(255,255,255,0.04)",
-                  border: vals.area === v ? "1px solid rgba(245,158,11,0.45)" : "1px solid rgba(255,255,255,0.07)",
-                  borderRadius: "10px",
-                  padding: "8px 14px",
-                  cursor: "pointer",
-                  fontSize: "0.72rem",
-                  fontWeight: 700,
-                  color: vals.area === v ? "#f59e0b" : "#64748b",
-                }}
-              >
-                {toPersianDigits(v)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    ),
-
-    // ── Step 3: اتاق ──────────────────────────────────────────────────────────
-    rooms: (
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div style={{ fontSize: "1rem", fontWeight: 900, color: "#edf2f7" }}>
-          تعداد اتاق خواب چند تاست؟
-        </div>
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <Pill
-              key={n}
-              id={`rooms-${n}`}
-              label={n === 5 ? "۵+" : toPersianDigits(n)}
-              selected={vals.rooms_count === n}
-              onClick={() => { set("rooms_count", n); setTimeout(goNext, 200); }}
-            />
-          ))}
-        </div>
-      </div>
-    ),
-
-    // ── Step 4: سن بنا ────────────────────────────────────────────────────────
-    age: (
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div style={{ fontSize: "1rem", fontWeight: 900, color: "#edf2f7" }}>
-          سن بنا چقدر است؟
-        </div>
-        <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "14px", padding: "16px", display: "flex", flexDirection: "column", gap: "14px" }}>
-          <Stepper
-            label="سن بنا (سال)"
-            id="age-stepper"
-            value={vals.building_age}
-            min={0}
-            max={40}
-            onChange={(v) => set("building_age", v)}
-          />
-          <div style={{ display: "flex", justifyContent: "center", gap: "8px", flexWrap: "wrap", marginTop: "10px" }}>
-            <Pill label="نوساز" selected={vals.building_age === 0} onClick={() => set("building_age", 0)} />
-            <Pill label="۵ سال" selected={vals.building_age === 5} onClick={() => set("building_age", 5)} />
-            <Pill label="۱۰ سال" selected={vals.building_age === 10} onClick={() => set("building_age", 10)} />
-            <Pill label="۱۵ سال" selected={vals.building_age === 15} onClick={() => set("building_age", 15)} />
-            <Pill label="۲۰ سال" selected={vals.building_age === 20} onClick={() => set("building_age", 20)} />
-          </div>
-        </div>
-      </div>
-    ),
-
-    // ── Step 5: طبقه (Redesigned 3-Step Floor Logic) ──────────────────────────
-    floors: (
+    // ── Step 1: مشخصات پایه (نوع ملک + متراژ + اتاق خواب) ───────────────────
+    basics: (
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        <div style={{ fontSize: "1rem", fontWeight: 900, color: "#edf2f7" }}>
-          جزئیات طبقه‌بندی ملک
-        </div>
-
-        {/* 1. Unit Floor Selection */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "#f97316" }}>
-            ۱. طبقه واحد:
-          </span>
-          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", maxHeight: "120px", overflowY: "auto", padding: "2px" }}>
-            {UNIT_FLOOR_OPTIONS.map((opt) => {
-              const isSelected = vals.floor_num === opt.value;
+        {/* 1. Property Type (Segmented 2-col card) */}
+        <div>
+          <FieldLabel icon={<Home size={14} />} title="نوع ملک" />
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+            {[
+              { isVilla: false, id: "type-apartment", label: "آپارتمان", sub: "واحد مسکونی", icon: <Building2 size={18} /> },
+              { isVilla: true,  id: "type-villa",     label: "ویلایی",   sub: "خانه مستقل",  icon: <Home size={18} /> },
+            ].map((item) => {
+              const selected = vals.is_villa === item.isVilla;
               return (
                 <button
-                  key={opt.value}
+                  key={item.id}
+                  id={item.id}
                   type="button"
-                  onClick={() => set("floor_num", opt.value)}
+                  onClick={() => set("is_villa", item.isVilla)}
                   style={{
-                    background: isSelected ? "rgba(249,115,22,0.18)" : "rgba(255,255,255,0.03)",
-                    border: isSelected ? "1.5px solid #f97316" : "1px solid rgba(255,255,255,0.07)",
-                    borderRadius: "100px",
-                    padding: "10px 16px",
-                    fontSize: "0.78rem",
-                    fontWeight: isSelected ? 800 : 600,
-                    color: isSelected ? "#f97316" : "#9ab0c7",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    padding: "11px 12px",
+                    borderRadius: "13px",
+                    background: selected
+                      ? "linear-gradient(135deg, rgba(249,115,22,0.15), rgba(245,158,11,0.06))"
+                      : "rgba(255,255,255,0.025)",
+                    border: selected
+                      ? "1.5px solid rgba(249,115,22,0.55)"
+                      : "1px solid rgba(255,255,255,0.07)",
                     cursor: "pointer",
-                    transition: "all 0.15s ease",
+                    textAlign: "right",
+                    transition: "all 0.16s ease",
                   }}
                 >
-                  {opt.label}
+                  <div
+                    style={{
+                      width: "34px",
+                      height: "34px",
+                      borderRadius: "9px",
+                      background: selected ? "rgba(249,115,22,0.16)" : "rgba(255,255,255,0.04)",
+                      color: selected ? "#f97316" : "#64748b",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {item.icon}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.82rem", fontWeight: 800, color: selected ? "#f8fafc" : "#94a3b8" }}>
+                      {item.label}
+                    </div>
+                    <div style={{ fontSize: "0.62rem", color: "#64748b", marginTop: "1px" }}>
+                      {item.sub}
+                    </div>
+                  </div>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* 2. Total Floors & Units per floor */}
-        <div
-          style={{
-            background: "rgba(255,255,255,0.02)",
-            border: "1px solid rgba(255,255,255,0.07)",
-            borderRadius: "14px",
-            padding: "14px",
-            display: "flex",
-            gap: "14px",
-          }}
-        >
-          <Stepper
-            label="۲. کل طبقات ساختمان"
-            id="total-floors"
-            value={vals.total_floors}
-            min={Math.max(1, vals.floor_num > 0 ? vals.floor_num : 1)}
-            max={35}
-            onChange={(v) => set("total_floors", v)}
-          />
-          <div style={{ width: "1px", background: "rgba(255,255,255,0.06)", alignSelf: "stretch" }} />
-          <Stepper
-            label="۳. واحد در هر طبقه"
-            id="unit-per-floor"
-            value={vals.unit_per_floor}
-            min={1}
-            max={10}
-            onChange={(v) => set("unit_per_floor", v)}
-          />
+        {/* 2. Area Input (Clean Numeric Stepper + Direct Persian Typing + Quick Chips) */}
+        <div>
+          <FieldLabel icon={<Ruler size={14} />} title="متراژ زیربنا" hint="۲۰ تا ۱۰۰۰ متر" />
+          <div
+            style={{
+              background: "rgba(255,255,255,0.025)",
+              border: "1px solid rgba(255,255,255,0.07)",
+              borderRadius: "14px",
+              padding: "10px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            {/* Unified input + stepper bar */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                background: "rgba(15,17,23,0.65)",
+                border: "1px solid rgba(255,255,255,0.09)",
+                borderRadius: "11px",
+                padding: "4px",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => set("area", Math.min(1000, (vals.area || 100) + 5))}
+                disabled={vals.area >= 1000}
+                style={{
+                  width: "38px",
+                  height: "38px",
+                  borderRadius: "9px",
+                  background: "rgba(255,255,255,0.05)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  color: vals.area >= 1000 ? "#334155" : "#e2e8f0",
+                  cursor: vals.area >= 1000 ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+                aria-label="افزایش متراژ"
+              >
+                <Plus size={15} />
+              </button>
+
+              <div
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                }}
+              >
+                <input
+                  id="area-input"
+                  type="text"
+                  inputMode="numeric"
+                  value={areaText}
+                  onChange={(e) => handleAreaInputChange(e.target.value)}
+                  onBlur={handleAreaBlur}
+                  placeholder="۱۰۰"
+                  style={{
+                    width: "76px",
+                    background: "transparent",
+                    border: "none",
+                    outline: "none",
+                    textAlign: "center",
+                    fontSize: "1.25rem",
+                    fontWeight: 900,
+                    color: "#f97316",
+                    fontFamily: "inherit",
+                  }}
+                />
+                <span style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>
+                  مترمربع
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => set("area", Math.max(20, (vals.area || 100) - 5))}
+                disabled={vals.area <= 20}
+                style={{
+                  width: "38px",
+                  height: "38px",
+                  borderRadius: "9px",
+                  background: "rgba(255,255,255,0.05)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  color: vals.area <= 20 ? "#334155" : "#e2e8f0",
+                  cursor: vals.area <= 20 ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+                aria-label="کاهش متراژ"
+              >
+                <Minus size={15} />
+              </button>
+            </div>
+
+            {/* Clean quick-select chips */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: "5px" }}>
+              {[60, 85, 100, 120, 150, 200].map((v) => (
+                <QuickChip
+                  key={v}
+                  id={`area-quick-${v}`}
+                  label={toPersianDigits(v)}
+                  selected={vals.area === v}
+                  onClick={() => set("area", v)}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* 3. Rooms Count (Clean Full-Width Segmented Control) */}
+        <div>
+          <FieldLabel icon={<BedDouble size={14} />} title="تعداد اتاق خواب" />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(5, 1fr)",
+              gap: "5px",
+              background: "rgba(15,17,23,0.55)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: "12px",
+              padding: "4px",
+            }}
+          >
+            {[1, 2, 3, 4, 5].map((n) => {
+              const selected = vals.rooms_count === n;
+              return (
+                <button
+                  key={n}
+                  id={`rooms-${n}`}
+                  type="button"
+                  onClick={() => set("rooms_count", n)}
+                  style={{
+                    padding: "9px 4px",
+                    borderRadius: "9px",
+                    background: selected
+                      ? "linear-gradient(135deg, rgba(249,115,22,0.22), rgba(245,158,11,0.12))"
+                      : "transparent",
+                    border: selected
+                      ? "1px solid rgba(249,115,22,0.55)"
+                      : "1px solid transparent",
+                    color: selected ? "#f97316" : "#94a3b8",
+                    fontSize: "0.82rem",
+                    fontWeight: selected ? 800 : 600,
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  {n === 5 ? "۵+" : toPersianDigits(n)}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     ),
 
-    // ── Step 6: امکانات (Enclosed Segmented Controls) ─────────────────────────
-    amenities: (
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div style={{ fontSize: "1rem", fontWeight: 900, color: "#edf2f7" }}>
-          امکانات ملک
+    // ── Step 2: مشخصات ساختمان (سن بنا + طبقه و تعداد واحد) ──────────────────
+    building: (
+      <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        {/* 1. Building Age with Jalali Year Equivalent */}
+        <div>
+          <FieldLabel
+            icon={<Calendar size={14} />}
+            title="سن بنا"
+            hint={vals.building_age === 0 ? `نوساز · سال ${toPersianDigits(CURRENT_JALALI_YEAR)}` : `ساخت سال ${toPersianDigits(builtYear)}`}
+          />
+          <div
+            style={{
+              background: "rgba(255,255,255,0.025)",
+              border: "1px solid rgba(255,255,255,0.07)",
+              borderRadius: "14px",
+              padding: "10px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            <CompactStepper
+              id="age-stepper"
+              value={vals.building_age}
+              displayValue={
+                vals.building_age === 0
+                  ? "نوساز (کلیدنخورده)"
+                  : vals.building_age >= 40
+                  ? "۴۰+ سال"
+                  : `${toPersianDigits(vals.building_age)} سال`
+              }
+              min={0}
+              max={40}
+              onChange={(v) => set("building_age", v)}
+            />
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: "5px" }}>
+              {[
+                { v: 0, label: "نوساز" },
+                { v: 5, label: "۵ سال" },
+                { v: 10, label: "۱۰ سال" },
+                { v: 15, label: "۱۵ سال" },
+                { v: 25, label: "۲۵ سال" },
+              ].map((item) => (
+                <QuickChip
+                  key={item.v}
+                  label={item.label}
+                  selected={vals.building_age === item.v}
+                  onClick={() => set("building_age", item.v)}
+                />
+              ))}
+            </div>
+          </div>
         </div>
-        <AmenitySegment
+
+        {/* 2. Floor & Building Structure */}
+        {!vals.is_villa ? (
+          <div>
+            <FieldLabel icon={<Layers size={14} />} title="طبقه و ساختار ساختمان" />
+            <div
+              style={{
+                background: "rgba(255,255,255,0.025)",
+                border: "1px solid rgba(255,255,255,0.07)",
+                borderRadius: "14px",
+                padding: "10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+              }}
+            >
+              {/* Unit Floor: Clean Stepper + Quick Chips (no 23-button scrollable wall!) */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
+                <CompactStepper
+                  label="طبقه واحد"
+                  id="unit-floor-stepper"
+                  value={vals.floor_num}
+                  displayValue={formatFloorLabel(vals.floor_num)}
+                  min={-1}
+                  max={30}
+                  onChange={(v) => set("floor_num", v)}
+                />
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: "4px" }}>
+                  {[
+                    { v: 0, label: "همکف" },
+                    { v: 1, label: "۱" },
+                    { v: 2, label: "۲" },
+                    { v: 3, label: "۳" },
+                    { v: 4, label: "۴" },
+                    { v: 5, label: "۵" },
+                  ].map((opt) => (
+                    <QuickChip
+                      key={opt.v}
+                      label={opt.label}
+                      selected={vals.floor_num === opt.v}
+                      onClick={() => set("floor_num", opt.v)}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ height: "1px", background: "rgba(255,255,255,0.06)" }} />
+
+              {/* Total Floors & Units per Floor side by side */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <CompactStepper
+                  label="کل طبقات"
+                  id="total-floors"
+                  value={vals.total_floors}
+                  displayValue={`${toPersianDigits(vals.total_floors)} طبقه`}
+                  min={Math.max(1, vals.floor_num > 0 ? vals.floor_num : 1)}
+                  max={35}
+                  onChange={(v) => set("total_floors", v)}
+                />
+                <CompactStepper
+                  label="واحد در هر طبقه"
+                  id="unit-per-floor"
+                  value={vals.unit_per_floor}
+                  displayValue={`${toPersianDigits(vals.unit_per_floor)} واحد`}
+                  min={1}
+                  max={10}
+                  onChange={(v) => set("unit_per_floor", v)}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <FieldLabel icon={<Layers size={14} />} title="تعداد طبقات بنای ویلایی" />
+            <div
+              style={{
+                background: "rgba(255,255,255,0.025)",
+                border: "1px solid rgba(255,255,255,0.07)",
+                borderRadius: "14px",
+                padding: "12px",
+              }}
+            >
+              <CompactStepper
+                id="total-floors"
+                value={vals.total_floors}
+                displayValue={`${toPersianDigits(vals.total_floors)} طبقه`}
+                min={1}
+                max={6}
+                onChange={(v) => set("total_floors", v)}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    ),
+
+    // ── Step 3: امکانات ملک ──────────────────────────────────────────────────
+    amenities: (
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <FieldLabel icon={<CheckSquare size={14} />} title="امکانات و تجهیزات ملک" />
+        <AmenityRow
           id="toggle-elevator"
-          icon={<Layers size={16} />}
+          icon={<ArrowUpDown size={17} />}
           label="آسانسور"
-          sub="تأثیر زیادی بر ارزش طبقات بالا دارد"
+          sub="تأثیر مستقیم بر ارزش طبقات بالاتر"
           value={vals.has_elevator}
           onChange={(v) => set("has_elevator", v)}
         />
-        <AmenitySegment
+        <AmenityRow
           id="toggle-parking"
-          icon={
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="2" y="7" width="20" height="15" rx="2" />
-              <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
-            </svg>
-          }
-          label="پارکینگ"
-          sub="جای پارک اختصاصی"
+          icon={<Car size={17} />}
+          label="پارکینگ اختصاصی"
+          sub="جای پارک سندی یا اختصاصی"
           value={vals.has_parking}
           onChange={(v) => set("has_parking", v)}
         />
-        <AmenitySegment
+        <AmenityRow
           id="toggle-storage"
-          icon={
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M5 8h14M5 8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2M5 8l1 12h12l1-12" />
-            </svg>
-          }
+          icon={<Package size={17} />}
           label="انباری"
-          sub="فضای ذخیره‌سازی اختصاصی"
+          sub="فضای ذخیره‌سازی اختصاصی واحد"
           value={vals.has_storage}
           onChange={(v) => set("has_storage", v)}
         />
       </div>
     ),
 
-    // ── Step 7: بررسی نهایی ───────────────────────────────────────────────────
+    // ── Step 4: تأیید محله و ارزیابی ─────────────────────────────────────────
     review: (
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div style={{ fontSize: "1rem", fontWeight: 900, color: "#edf2f7" }}>
-          بررسی و ارزیابی
-        </div>
-
+        {/* Nearest 3 Neighborhoods */}
         {selectedLocation && candidates.length > 0 && (
           <div
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: "8px",
-              background: "rgba(249,115,22,0.06)",
-              border: "1.5px solid rgba(249,115,22,0.3)",
+              gap: "7px",
+              background: "rgba(249,115,22,0.05)",
+              border: "1px solid rgba(249,115,22,0.28)",
               borderRadius: "14px",
-              padding: "12px 14px",
+              padding: "10px 12px",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                 <MapPin size={13} color="#f97316" />
-                <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "#f97316" }}>
-                  محله را انتخاب کنید (۳ نزدیک‌ترین)
+                <span style={{ fontSize: "0.74rem", fontWeight: 800, color: "#f97316" }}>
+                  انتخاب محله (۳ نزدیک‌ترین)
                 </span>
               </div>
-              <span style={{ fontSize: "0.6rem", color: "#9ab0c7" }}>براساس مختصات</span>
+              <span style={{ fontSize: "0.62rem", color: "#94a3b8" }}>براساس پین نقشه</span>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
               {candidates.map((c, idx) => {
                 const isSelected = selectedSlug ? selectedSlug === c.slug : idx === 0;
                 return (
@@ -811,54 +1079,65 @@ export default function PredictionForm({
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
-                      padding: "9px 12px",
+                      gap: "8px",
+                      padding: "8px 10px",
                       borderRadius: "10px",
                       background: isSelected
-                        ? "linear-gradient(135deg, rgba(249,115,22,0.2), rgba(245,158,11,0.1))"
+                        ? "linear-gradient(135deg, rgba(249,115,22,0.2), rgba(245,158,11,0.08))"
                         : "rgba(255,255,255,0.03)",
                       border: isSelected
                         ? "1.5px solid #f97316"
-                        : "1px solid rgba(255,255,255,0.07)",
+                        : "1px solid rgba(255,255,255,0.06)",
                       cursor: "pointer",
                       transition: "all 0.15s ease",
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
                       <div
                         style={{
-                          width: "14px",
-                          height: "14px",
+                          width: "13px",
+                          height: "13px",
                           borderRadius: "50%",
-                          border: isSelected ? "4px solid #f97316" : "1.5px solid #546e8a",
+                          border: isSelected ? "4px solid #f97316" : "1.5px solid #64748b",
                           background: isSelected ? "#fff" : "transparent",
                           flexShrink: 0,
                         }}
                       />
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0, overflow: "hidden" }}>
-                        <span style={{ fontSize: "0.8rem", fontWeight: isSelected ? 800 : 500, color: isSelected ? "#f8fafc" : "#9ab0c7", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {c.name}
+                      <span
+                        style={{
+                          fontSize: "0.78rem",
+                          fontWeight: isSelected ? 800 : 600,
+                          color: isSelected ? "#f8fafc" : "#cbd5e1",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {c.name}
+                      </span>
+                      {idx === 0 && (
+                        <span
+                          style={{
+                            fontSize: "0.58rem",
+                            fontWeight: 800,
+                            background: "rgba(34,197,94,0.15)",
+                            color: "#4ade80",
+                            border: "1px solid rgba(34,197,94,0.3)",
+                            borderRadius: "100px",
+                            padding: "2px 7px",
+                            flexShrink: 0,
+                          }}
+                        >
+                          نزدیک‌ترین
                         </span>
-                        {idx === 0 && (
-                          <span
-                            style={{
-                              fontSize: "0.58rem",
-                              fontWeight: 800,
-                              background: "rgba(34,197,94,0.15)",
-                              color: "#22c55e",
-                              border: "1px solid rgba(34,197,94,0.3)",
-                              borderRadius: "100px",
-                              padding: "3px 8px",
-                              flexShrink: 0,
-                            }}
-                          >
-                            نزدیک‌ترین
-                          </span>
-                        )}
-                      </div>
+                      )}
                     </div>
-                    <div style={{ textAlign: "left", fontSize: "0.62rem", color: isSelected ? "#f97316" : "#546e8a" }}>
-                      <span style={{ direction: "ltr", display: "inline-block" }}>{toPersianDigits(c.distance_km)} km</span>
-                      <span style={{ marginRight: "4px", opacity: 0.7 }}>· منطقه {toPersianDigits(c.region_id)}</span>
+                    <div style={{ fontSize: "0.62rem", color: isSelected ? "#f97316" : "#64748b", flexShrink: 0 }}>
+                      <span>منطقه {toPersianDigits(c.region_id)}</span>
+                      <span style={{ margin: "0 4px", opacity: 0.5 }}>·</span>
+                      <span style={{ direction: "ltr", display: "inline-block" }}>
+                        {toPersianDigits(c.distance_km)} km
+                      </span>
                     </div>
                   </button>
                 );
@@ -867,87 +1146,117 @@ export default function PredictionForm({
           </div>
         )}
 
-        {/* Summary */}
+        {/* Compact 2-column Summary Grid */}
         <div
           style={{
-            background: "rgba(255,255,255,0.025)",
-            border: "1px solid rgba(255,255,255,0.06)",
-            borderRadius: "14px",
-            padding: "14px",
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: "6px",
           }}
         >
-          <ReviewRow label="نوع ملک"     value={vals.is_villa ? "ویلا" : "آپارتمان"} />
-          <ReviewRow label="متراژ"        value={`${toPersianDigits(vals.area)} مترمربع`} />
-          <ReviewRow label="اتاق خواب"    value={`${toPersianDigits(vals.rooms_count)} اتاق`} />
-          <ReviewRow label="سن بنا"       value={`${toPersianDigits(vals.building_age)} سال`} />
-          <ReviewRow label="طبقه واحد"    value={vals.floor_num === -1 ? "زیرهمکف" : vals.floor_num === 0 ? "همکف" : `طبقه ${toPersianDigits(vals.floor_num)}`} />
-          <ReviewRow label="کل طبقات"     value={`${toPersianDigits(vals.total_floors)} طبقه`} />
-          <ReviewRow label="واحد/طبقه"   value={toPersianDigits(vals.unit_per_floor)} />
-          <ReviewRow label="آسانسور"      value={vals.has_elevator ? "✓ دارد" : "✗ ندارد"} />
-          <ReviewRow label="پارکینگ"      value={vals.has_parking ? "✓ دارد" : "✗ ندارد"} />
-          <ReviewRow label="انباری"       value={vals.has_storage ? "✓ دارد" : "✗ ندارد"} />
+          {[
+            { label: "نوع ملک", value: vals.is_villa ? "ویلایی" : "آپارتمان", targetStep: "basics" as Step },
+            { label: "متراژ", value: `${toPersianDigits(vals.area)} مترمربع`, targetStep: "basics" as Step },
+            { label: "اتاق خواب", value: vals.rooms_count >= 5 ? "۵+ خواب" : `${toPersianDigits(vals.rooms_count)} خواب`, targetStep: "basics" as Step },
+            { label: "سن بنا", value: vals.building_age === 0 ? "نوساز" : `${toPersianDigits(vals.building_age)} سال (${toPersianDigits(builtYear)})`, targetStep: "building" as Step },
+            ...(!vals.is_villa
+              ? [
+                  { label: "طبقه", value: `${formatFloorLabel(vals.floor_num)} از ${toPersianDigits(vals.total_floors)}`, targetStep: "building" as Step },
+                  { label: "واحد در طبقه", value: `${toPersianDigits(vals.unit_per_floor)} واحد`, targetStep: "building" as Step },
+                ]
+              : [
+                  { label: "تعداد طبقات", value: `${toPersianDigits(vals.total_floors)} طبقه`, targetStep: "building" as Step },
+                ]),
+            {
+              label: "امکانات",
+              value:
+                [
+                  vals.has_elevator ? "آسانسور" : null,
+                  vals.has_parking ? "پارکینگ" : null,
+                  vals.has_storage ? "انباری" : null,
+                ]
+                  .filter(Boolean)
+                  .join("، ") || "بدون امکانات",
+              targetStep: "amenities" as Step,
+              fullWidth: true,
+            },
+          ].map((item, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => setStep(item.targetStep)}
+              title="کلیک برای ویرایش"
+              style={{
+                gridColumn: item.fullWidth ? "1 / -1" : undefined,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "2px",
+                background: "rgba(255,255,255,0.025)",
+                border: "1px solid rgba(255,255,255,0.06)",
+                borderRadius: "10px",
+                padding: "8px 10px",
+                cursor: "pointer",
+                textAlign: "right",
+                transition: "border-color 0.15s ease",
+              }}
+            >
+              <span style={{ fontSize: "0.62rem", color: "#64748b", fontWeight: 600 }}>
+                {item.label}
+              </span>
+              <span style={{ fontSize: "0.75rem", color: "#e2e8f0", fontWeight: 800 }}>
+                {item.value}
+              </span>
+            </button>
+          ))}
         </div>
-
-        {selectedLocation && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              fontSize: "0.65rem",
-              color: "#2dd4bf",
-            }}
-          >
-            <MapPin size={11} />
-            <span style={{ direction: "ltr" }}>
-              {selectedLocation.lat.toFixed(5)}, {selectedLocation.lon.toFixed(5)}
-            </span>
-          </div>
-        )}
       </div>
     ),
   };
 
   const isReview = step === "review";
-  const isFirst  = step === "type";
+  const isFirst = step === "basics";
   const activeSlug = selectedSlug || (candidates.length > 0 ? candidates[0].slug : undefined);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "14px", height: "100%" }}>
-      <StepBar current={step} />
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px", height: "100%" }}>
+      <StepBar current={step} onSelect={setStep} />
 
       {!selectedLocation && (
         <div
           style={{
-            background: "rgba(245,158,11,0.06)",
-            border: "1px solid rgba(245,158,11,0.22)",
-            borderRadius: "12px",
-            padding: "10px 14px",
+            background: "rgba(245,158,11,0.07)",
+            border: "1px solid rgba(245,158,11,0.24)",
+            borderRadius: "11px",
+            padding: "8px 12px",
             display: "flex",
             alignItems: "center",
             gap: "8px",
-            fontSize: "0.75rem",
-            color: "#f59e0b",
-            fontWeight: 600,
+            fontSize: "0.73rem",
+            color: "#fbbf24",
+            fontWeight: 700,
           }}
         >
-          <MapPin size={14} color="#f59e0b" />
-          ابتدا روی نقشه کلیک کنید تا موقعیت را انتخاب کنید
+          <MapPin size={14} color="#f59e0b" style={{ flexShrink: 0 }} />
+          <span>ابتدا موقعیت ملک را روی نقشه انتخاب کنید</span>
         </div>
       )}
 
+      {/* Fixed-height step container prevents vertical jumps across steps on mobile & desktop */}
       <div
         key={step}
         style={{
-          animation: "fadeUp 0.3s cubic-bezier(0.4,0,0.2,1) both",
+          animation: "fadeUp 0.25s cubic-bezier(0.4,0,0.2,1) both",
           overflowY: "auto",
-          height: "360px",
-          minHeight: "360px",
+          height: "390px",
+          minHeight: "390px",
+          paddingLeft: "2px",
         }}
       >
         {stepContent[step]}
       </div>
 
+      {/* Footer Navigation */}
       <div style={{ display: "flex", gap: "8px", marginTop: "auto" }}>
         {!isFirst && (
           <button
@@ -957,43 +1266,46 @@ export default function PredictionForm({
               background: "rgba(255,255,255,0.04)",
               border: "1px solid rgba(255,255,255,0.08)",
               borderRadius: "12px",
-              padding: "11px 18px",
+              padding: "11px 16px",
               cursor: "pointer",
-              color: "#64748b",
+              color: "#94a3b8",
               display: "flex",
               alignItems: "center",
               gap: "4px",
-              fontSize: "0.82rem",
+              fontSize: "0.8rem",
               fontWeight: 700,
             }}
           >
-            <ChevronRight size={14} />
-            بازگشت
+            <ChevronRight size={15} />
+            قبلی
           </button>
         )}
 
-        {!isReview && (
+        {!isReview ? (
           <button
             type="button"
             onClick={goNext}
             style={{
               flex: 1,
-              background: "rgba(249,115,22,0.09)",
-              border: "1px solid rgba(249,115,22,0.28)",
+              background: "linear-gradient(135deg, rgba(249,115,22,0.16), rgba(224,90,61,0.12))",
+              border: "1px solid rgba(249,115,22,0.4)",
               borderRadius: "12px",
               padding: "12px",
               cursor: "pointer",
-              color: "#f97316",
+              color: "#fb923c",
               fontSize: "0.85rem",
               fontWeight: 800,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
               transition: "all 0.2s ease",
             }}
           >
-            ادامه ←
+            <span>مرحله بعد</span>
+            <ChevronLeft size={16} />
           </button>
-        )}
-
-        {isReview && (
+        ) : (
           <button
             id="submit-valuation"
             type="button"
@@ -1006,8 +1318,10 @@ export default function PredictionForm({
               alignItems: "center",
               justifyContent: "center",
               gap: "8px",
-              fontSize: "0.92rem",
+              fontSize: "0.9rem",
               padding: "13px",
+              opacity: !canProceed ? 0.5 : 1,
+              cursor: !canProceed ? "not-allowed" : "pointer",
             }}
           >
             {isLoading ? (
@@ -1018,7 +1332,7 @@ export default function PredictionForm({
             ) : (
               <>
                 <Zap size={15} />
-                دریافت ارزیابی
+                دریافت ارزیابی هوشمند
               </>
             )}
           </button>
